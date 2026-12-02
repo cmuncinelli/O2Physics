@@ -171,6 +171,7 @@ struct lambdajetpolarizationionsderived {
     Configurable<bool> doFakePolDiagnosticsQA{"doFakePolDiagnosticsQA", true, "Book and fill the FakePolDrivers/ folder."}; // The largest per-V0 fill cost in this task
     Configurable<bool> doEventMixingQA{"doEventMixingQA", true, "Book and fill the EventMixingQA/ folder. Requires fakePolSwitches.doMixedEventProxies."};
     Configurable<bool> doCompetingMassQA{"doCompetingMassQA", true, "Book and fill the CompetingMassQA/ folder (K0S rejection)."};
+    Configurable<bool> doPerV0SubtractionQA{"doPerV0SubtractionQA", true, "Book and fill the PerV0Subtraction/ folder. Requires a fakePolSwitches proxy distortion."}; // For the candidate-by-candidate subtraction of rings estimated with true proxy vs applyProxyDistortion version of it
   } qaSwitches;
 
   // QAs that purposefully "break" the analysis
@@ -523,6 +524,7 @@ struct lambdajetpolarizationionsderived {
   // QA guards, set once in init and shared by the bookings and the fills:
   bool doMixingQA = false;         // doMixedEventProxies && doEventMixingQA
   bool doResamplingPassQA = false; // Bool for nProxyResamples > 1
+  bool doPerV0Subtraction = false; // doPerV0SubtractionQA && a proxy distortion is on
   bool hasCollisionLevelRef = false; // ringRefDirection != kJetProxy: one ring reference per collision, shared by every proxy
 
   // CheapSigExtract mass-region edges, based on the NSigma configurables, and calculated with a small helper:
@@ -599,6 +601,10 @@ struct lambdajetpolarizationionsderived {
     // Calculating the QA guards we've defined before init():
     doMixingQA = fakePolSwitches.doMixedEventProxies && qaSwitches.doEventMixingQA;
     doResamplingPassQA = fakePolSwitches.nProxyResamples > 1;
+    // A per-V0 subtraction needs a distorted ring to be subtracted:
+    doPerV0Subtraction = qaSwitches.doPerV0SubtractionQA && nDistortionsOn > 0;
+    if (qaSwitches.doPerV0SubtractionQA && !doPerV0Subtraction)
+      LOG(info) << "qaSwitches.doPerV0SubtractionQA: no fakePolSwitches proxy distortion enabled, so PerV0Subtraction/ is not booked.";
     // forceJetDirectionSmudge width, from the configured jet radius:
     smearSigma = 0.05 * jetR;
 
@@ -854,6 +860,55 @@ struct lambdajetpolarizationionsderived {
     histosRing.add("Ring/LeadJet/SigExtract3DInput/p3dRingObservableDeltaThetaVsMassVsCent", "<#it{R}> vs #Delta#theta_{jet} vs Mass vs Centrality;#Delta#theta_{jet};m_{p#pi} (GeV/c^{2});Centrality (%)", kTProfile3D, {axisConfigurations.axisDeltaTheta, axisConfigurations.axisLambdaMassSigExtract, axisConfigurations.axisCentrality});
 
     // ===============================
+    // PerV0Subtraction/, performing per-V0 subtraction between the ring estimated around the collision's own proxy and a proxyDistortion version of it
+    // ===============================
+    // D = R_own - R_distortion is filled directly: both rings share the V0, so the profile error of D carries a -2 Cov(R_own, R_distortion) term that a quadrature sum of two separate consumer runs leaves out.
+    // Caution! R_own is NOT the population of the non-proxyDistortion run's Ring/: only collisions whose distorted proxy is valid enter
+    // (a target without a mixing partner, or an artificial proxy failing its gates, drops out).
+    // Only variables shared by both rings are used to build common-binned histograms.
+    if (doPerV0Subtraction) {
+      // Integrated:
+      histosRing.add("PerV0Subtraction/LeadJet/pRingOwnIntegrated", "Integrated <#it{R}_{own}> (LeadJet); ;<#it{R}_{own}>", kTProfile, {{1, -0.5, 0.5}});
+      histosRing.add("PerV0Subtraction/LeadP/pRingOwnIntegrated", "Integrated <#it{R}_{own}> (LeadP); ;<#it{R}_{own}>", kTProfile, {{1, -0.5, 0.5}});
+      histosRing.add("PerV0Subtraction/SubJet/pRingOwnIntegrated", "Integrated <#it{R}_{own}> (SubJet); ;<#it{R}_{own}>", kTProfile, {{1, -0.5, 0.5}});
+      histosRing.add("PerV0Subtraction/LeadJet/pRingDiffIntegrated", "Integrated <#it{R}_{own} - #it{R}_{distortion}> (LeadJet); ;<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {{1, -0.5, 0.5}});
+      histosRing.add("PerV0Subtraction/LeadP/pRingDiffIntegrated", "Integrated <#it{R}_{own} - #it{R}_{distortion}> (LeadP); ;<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {{1, -0.5, 0.5}});
+      histosRing.add("PerV0Subtraction/SubJet/pRingDiffIntegrated", "Integrated <#it{R}_{own} - #it{R}_{distortion}> (SubJet); ;<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {{1, -0.5, 0.5}});
+      // Vs mass:
+      histosRing.add("PerV0Subtraction/LeadJet/pRingOwnVsMass", "<#it{R}_{own}> vs Mass (LeadJet);m_{p#pi} (GeV/c^{2});<#it{R}_{own}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      histosRing.add("PerV0Subtraction/LeadP/pRingOwnVsMass", "<#it{R}_{own}> vs Mass (LeadP);m_{p#pi} (GeV/c^{2});<#it{R}_{own}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      histosRing.add("PerV0Subtraction/SubJet/pRingOwnVsMass", "<#it{R}_{own}> vs Mass (SubJet);m_{p#pi} (GeV/c^{2});<#it{R}_{own}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      histosRing.add("PerV0Subtraction/LeadJet/pRingDiffVsMass", "<#it{R}_{own} - #it{R}_{distortion}> vs Mass (LeadJet);m_{p#pi} (GeV/c^{2});<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      histosRing.add("PerV0Subtraction/LeadP/pRingDiffVsMass", "<#it{R}_{own} - #it{R}_{distortion}> vs Mass (LeadP);m_{p#pi} (GeV/c^{2});<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      histosRing.add("PerV0Subtraction/SubJet/pRingDiffVsMass", "<#it{R}_{own} - #it{R}_{distortion}> vs Mass (SubJet);m_{p#pi} (GeV/c^{2});<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisLambdaMassSigExtract});
+      // Vs proxy pT (the <cos zeta> of EventMixingQA/RingOverlap/ grows with it, so the covariance may too):
+      histosRing.add("PerV0Subtraction/LeadJet/pRingOwnVsProxyPt", "<#it{R}_{own}> vs Jet #it{p}_{T} (LeadJet);#it{p}_{T}^{Jet} (GeV/c);<#it{R}_{own}>", kTProfile, {axisConfigurations.axisJetPt});
+      histosRing.add("PerV0Subtraction/LeadP/pRingOwnVsProxyPt", "<#it{R}_{own}> vs LeadP #it{p}_{T} (LeadP);#it{p}_{T}^{LeadP} (GeV/c);<#it{R}_{own}>", kTProfile, {axisConfigurations.axisJetPt});
+      histosRing.add("PerV0Subtraction/SubJet/pRingOwnVsProxyPt", "<#it{R}_{own}> vs SubJet #it{p}_{T} (SubJet);#it{p}_{T}^{SubJet} (GeV/c);<#it{R}_{own}>", kTProfile, {axisConfigurations.axisJetPt});
+      histosRing.add("PerV0Subtraction/LeadJet/pRingDiffVsProxyPt", "<#it{R}_{own} - #it{R}_{distortion}> vs Jet #it{p}_{T} (LeadJet);#it{p}_{T}^{Jet} (GeV/c);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisJetPt});
+      histosRing.add("PerV0Subtraction/LeadP/pRingDiffVsProxyPt", "<#it{R}_{own} - #it{R}_{distortion}> vs LeadP #it{p}_{T} (LeadP);#it{p}_{T}^{LeadP} (GeV/c);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisJetPt});
+      histosRing.add("PerV0Subtraction/SubJet/pRingDiffVsProxyPt", "<#it{R}_{own} - #it{R}_{distortion}> vs SubJet #it{p}_{T} (SubJet);#it{p}_{T}^{SubJet} (GeV/c);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisJetPt});
+      // Vs proxy pT and centrality:
+      histosRing.add("PerV0Subtraction/LeadJet/p2dRingOwnVsProxyPtVsCentrality", "<#it{R}_{own}> vs Jet #it{p}_{T} vs Centrality (LeadJet);#it{p}_{T}^{Jet} (GeV/c);Centrality (%);<#it{R}_{own}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      histosRing.add("PerV0Subtraction/LeadP/p2dRingOwnVsProxyPtVsCentrality", "<#it{R}_{own}> vs LeadP #it{p}_{T} vs Centrality (LeadP);#it{p}_{T}^{LeadP} (GeV/c);Centrality (%);<#it{R}_{own}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      histosRing.add("PerV0Subtraction/SubJet/p2dRingOwnVsProxyPtVsCentrality", "<#it{R}_{own}> vs SubJet #it{p}_{T} vs Centrality (SubJet);#it{p}_{T}^{SubJet} (GeV/c);Centrality (%);<#it{R}_{own}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      histosRing.add("PerV0Subtraction/LeadJet/p2dRingDiffVsProxyPtVsCentrality", "<#it{R}_{own} - #it{R}_{distortion}> vs Jet #it{p}_{T} vs Centrality (LeadJet);#it{p}_{T}^{Jet} (GeV/c);Centrality (%);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      histosRing.add("PerV0Subtraction/LeadP/p2dRingDiffVsProxyPtVsCentrality", "<#it{R}_{own} - #it{R}_{distortion}> vs LeadP #it{p}_{T} vs Centrality (LeadP);#it{p}_{T}^{LeadP} (GeV/c);Centrality (%);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      histosRing.add("PerV0Subtraction/SubJet/p2dRingDiffVsProxyPtVsCentrality", "<#it{R}_{own} - #it{R}_{distortion}> vs SubJet #it{p}_{T} vs Centrality (SubJet);#it{p}_{T}^{SubJet} (GeV/c);Centrality (%);<#it{R}_{own} - #it{R}_{distortion}>", kTProfile2D, {axisConfigurations.axisJetPt, axisConfigurations.axisCentrality});
+      // Vs Lambda eta:
+      histosRing.add("PerV0Subtraction/LeadJet/pRingOwnVsEtaLambda", "<#it{R}_{own}> vs #eta_{#Lambda} (LeadJet);#eta_{#Lambda};<#it{R}_{own}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      histosRing.add("PerV0Subtraction/LeadP/pRingOwnVsEtaLambda", "<#it{R}_{own}> vs #eta_{#Lambda} (LeadP);#eta_{#Lambda};<#it{R}_{own}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      histosRing.add("PerV0Subtraction/SubJet/pRingOwnVsEtaLambda", "<#it{R}_{own}> vs #eta_{#Lambda} (SubJet);#eta_{#Lambda};<#it{R}_{own}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      histosRing.add("PerV0Subtraction/LeadJet/pRingDiffVsEtaLambda", "<#it{R}_{own} - #it{R}_{distortion}> vs #eta_{#Lambda} (LeadJet);#eta_{#Lambda};<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      histosRing.add("PerV0Subtraction/LeadP/pRingDiffVsEtaLambda", "<#it{R}_{own} - #it{R}_{distortion}> vs #eta_{#Lambda} (LeadP);#eta_{#Lambda};<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      histosRing.add("PerV0Subtraction/SubJet/pRingDiffVsEtaLambda", "<#it{R}_{own} - #it{R}_{distortion}> vs #eta_{#Lambda} (SubJet);#eta_{#Lambda};<#it{R}_{own} - #it{R}_{distortion}>", kTProfile, {axisConfigurations.axisV0EtaCoarse});
+      // The joint distribution of the two rings of each V0 (its TH2 statistics also keep the unbinned sum of products, so GetCovariance() should work directly):
+      histosRing.add("PerV0Subtraction/LeadJet/h2dRingOwnVsRingDistortion", "#it{R}_{own} vs #it{R}_{distortion} (LeadJet);#it{R}_{own};#it{R}_{distortion};Counts", kTH2D, {axisConfigurations.axisRingCounts, axisConfigurations.axisRingCounts});
+      histosRing.add("PerV0Subtraction/LeadP/h2dRingOwnVsRingDistortion", "#it{R}_{own} vs #it{R}_{distortion} (LeadP);#it{R}_{own};#it{R}_{distortion};Counts", kTH2D, {axisConfigurations.axisRingCounts, axisConfigurations.axisRingCounts});
+      histosRing.add("PerV0Subtraction/SubJet/h2dRingOwnVsRingDistortion", "#it{R}_{own} vs #it{R}_{distortion} (SubJet);#it{R}_{own};#it{R}_{distortion};Counts", kTH2D, {axisConfigurations.axisRingCounts, axisConfigurations.axisRingCounts});
+    }
+
+    // ===============================
     // RawPolarization/: polarization observable QAs
     // (not Ring: actual polarization!)
     // ===============================
@@ -1026,8 +1081,9 @@ struct lambdajetpolarizationionsderived {
       // <sin(theta*_z)> = <|p*_T|/|p*|>: the only decay-angle input of <R>(m) at fixed AEE angle:
       // (Same axes as p2dRingObservableVsPhiAEEVsMass, to be compared bin by bin)
       histos.add("CompetingMassQA/p2dSinThetaStarVsPhiAEEVsMass", "<sin(#theta^{*}_{z})> vs #phi_{#Lambda-like}-#phi_{p-like}^{*} Vs Mass;#phi_{#Lambda-like}-#phi_{p-like}^{*};m_{p#pi} (GeV/c^{2});<sin(#theta^{*}_{z})>", kTProfile2D, {axisConfigurations.axisDeltaPhiCoarse, axisConfigurations.axisLambdaMassSigExtract});
-      // Closure -- the daughters' stored kinematics must reproduce the stored Lambda-like mass (m_{pi pi} is built from the same columns)
-      histos.add("CompetingMassQA/hMassRecomputedMinusStored", "Recomputed - stored m_{#Lambda-like};m_{p#pi}^{recomputed} - m_{p#pi}^{stored} (GeV/c^{2});Counts", kTH1D, {{400, -0.002, 0.002}});
+      // // Closure -- the daughters' stored kinematics must reproduce the stored Lambda-like mass (m_{pi pi} is built from the same columns)
+      // histos.add("CompetingMassQA/hMassRecomputedMinusStored", "Recomputed - stored m_{#Lambda-like};m_{p#pi}^{recomputed} - m_{p#pi}^{stored} (GeV/c^{2});Counts", kTH1D, {{400, -0.002, 0.002}});
+
       // PID dependence of the contamination
       // (a pi+ would only pass as a proton when the TPC-PID bands merge)
       histos.add("CompetingMassQA/h2dPrLikePVsMassK0Short", "p_{p-like} vs m_{K^{0}_{S}-like};p_{p-like} (GeV/c);m_{#pi#pi} (GeV/c^{2});Counts", kTH2D, {axisConfigurations.axisPt, axisConfigurations.axisK0ShortMass});
@@ -2559,18 +2615,19 @@ struct lambdajetpolarizationionsderived {
           leadP.isValid = !(leadP.pt > analysisLevelCutsJets.minLeadPPt); // By changing the definition of isValid, we get a proxy-specific filter for the collision.
                                                                           // Useful for kFixedX checks where we would want to see a "no jets" event using different proxies as conditions for the existence of a physical jet
 
-        // Snapshot this collision's own leading particle before any distortion can overwrite it,
-        // so forcePreviousJet can hand it to the next collision:
-        const ProxyKinematics beforeDistLeadP = leadP;
+        // Snapshot this collision's own leading particle before any distortion can overwrite it:
+        // (forcePreviousJet hands it to the next collision, and the RingOverlap QA and PerV0Subtraction/ compare against it)
+        const ProxyKinematics ownLeadP = leadP;
 
         // Build leading particle unit vector, outside the V0 loop for performance.
         XYZVector leadPUnitVec(1., 0., 0.); // dummy (overwritten below when leadP.isValid)
-        XYZVector ownLeadPUnitVec(1., 0., 0.); // doMixingQA only: the target's own direction, before applyProxyDistortion swaps in the borrowed one
+        XYZVector ownLeadPUnitVec(1., 0., 0.); // The collision's own direction, stored before applyProxyDistortion overwrites leadPUnitVec
         float leadPZ = 0.;                  // \hat t_z of the leading-particle proxy actually used (see axisLeadPZ)
         if (leadP.isValid) {
           // Rebuild the direction from the cached eta/phi, as for the jets and the borrowed proxies (cheaper than going through px/py/pz and normalizing with .Unit()):
           const double inverseCoshEta = 1.0 / std::cosh(leadP.eta);
           leadPUnitVec = XYZVector(std::cos(leadP.phi) * inverseCoshEta, std::sin(leadP.phi) * inverseCoshEta, std::tanh(leadP.eta));
+          ownLeadPUnitVec = leadPUnitVec;
 
           // doMixedEventProxies: get this collision's mixing partner (if any) from the LUT built above:
           // (this check is performed only if leadP.isValid is true for performance, as the LeadPPt matching for the event mixing would also demand a minimum jet pT)
@@ -2578,10 +2635,8 @@ struct lambdajetpolarizationionsderived {
           if (fakePolSwitches.doMixedEventProxies) {
             const MixedProxyInfo mixedLeadPInfo = borrowMixedProxy(ProxyTypeTag<kLeadP>, leadP, leadPByCollision);
             proxyCache.leadP = mixedLeadPInfo.proxy;
-            if (doMixingQA) {
+            if (doMixingQA)
               fillMixingOutcomeQA(ProxyTypeTag<kLeadP>, leadP, mixedLeadPInfo, leadPByCollision);
-              ownLeadPUnitVec = leadPUnitVec; // Saving the state of the XYZvec before distortion overwrites it with the mixed event value
-            }
           }
 
           // Apply distortion logic:
@@ -2607,27 +2662,31 @@ struct lambdajetpolarizationionsderived {
           subJet.isValid = !(subJet.pt > analysisLevelCutsJets.minSubJetPt); // Probably not the most informative, as physics-wise the meaningful cut is in the lead jet, but kept as a cross-check. Useful for kFixedX, but not for kJetProxy
         }
 
+        // Snapshots of this collision's own jets before any distortion can overwrite them:
+        // (same roles as ownLeadP, done after the "step 3)" fetching above)
+        const ProxyKinematics ownLeadJet = leadJet;
+        const ProxyKinematics ownSubJet = subJet;
+
         // Build jet vectors (only when the corresponding jet exists):
         // Dummy initialisations are safe: all jet-dependent fills are gated on leadJet.isValid / subJet.isValid.
         // Useful scalars for PrimeJet coordinates:
         float leadJetZ = 0.;
         float inverseJetTransverse = 0.;
         XYZVector leadJetUnitVec(1., 0., 0.); // dummy (overwritten below)
-        XYZVector ownLeadJetUnitVec(1., 0., 0.); // doMixingQA only: the target's own direction, before applyProxyDistortion swaps in the borrowed one
+        XYZVector ownLeadJetUnitVec(1., 0., 0.); // The collision's own direction, stored before applyProxyDistortion overwrites leadJetUnitVec
         if (leadJet.isValid) {
           // Rebuild the direction from the cached eta/phi (cheaper than calling jetPx() internal getters and then normalizing with .Unit()):
           const double inverseCoshEta = 1.0 / std::cosh(leadJet.eta);
           leadJetUnitVec = XYZVector(std::cos(leadJet.phi) * inverseCoshEta, std::sin(leadJet.phi) * inverseCoshEta, std::tanh(leadJet.eta));
+          ownLeadJetUnitVec = leadJetUnitVec;
 
           // Apply distortion logic:
           if (fakePolSwitches.doMixedEventProxies) {
             // Get this collision's leading-jet mixing partner (if any) from the LUT built above:
             const MixedProxyInfo mixedLeadJetInfo = borrowMixedProxy(ProxyTypeTag<kLeadJet>, leadJet, leadJetByCollision);
             proxyCache.leadJet = mixedLeadJetInfo.proxy;
-            if (doMixingQA) {
+            if (doMixingQA)
               fillMixingOutcomeQA(ProxyTypeTag<kLeadJet>, leadJet, mixedLeadJetInfo, leadJetByCollision);
-              ownLeadJetUnitVec = leadJetUnitVec; // Saving the state of the XYZvec before distortion overwrites it with the mixed event value
-            }
           }
           applyProxyDistortion(leadJet, leadJetUnitVec, analysisLevelCutsJets.minLeadJetPt, fakePolSwitches.maxJetProxyEta, proxyCache.leadJet, etaLeadPDist, phiLeadPDist);
 
@@ -2646,20 +2705,19 @@ struct lambdajetpolarizationionsderived {
         }
 
         XYZVector subJetUnitVec(1., 0., 0.);
-        XYZVector ownSubJetUnitVec(1., 0., 0.); // doMixingQA only: the target's own direction, before applyProxyDistortion swaps in the borrowed one
+        XYZVector ownSubJetUnitVec(1., 0., 0.); // The collision's own direction, stored before applyProxyDistortion overwrites subJetUnitVec
         if (subJet.isValid) {
           const double inverseCoshEtaSub = 1.0 / std::cosh(subJet.eta);
           subJetUnitVec = XYZVector(std::cos(subJet.phi) * inverseCoshEtaSub, std::sin(subJet.phi) * inverseCoshEtaSub, std::tanh(subJet.eta));
+          ownSubJetUnitVec = subJetUnitVec;
 
           // Apply distortion logic:
           if (fakePolSwitches.doMixedEventProxies) {
             // Get this collision's subleading-jet mixing partner (if any) from the LUT built above:
             const MixedProxyInfo mixedSubJetInfo = borrowMixedProxy(ProxyTypeTag<kSubJet>, subJet, subJetByCollision);
             proxyCache.subJet = mixedSubJetInfo.proxy;
-            if (doMixingQA) {
+            if (doMixingQA)
               fillMixingOutcomeQA(ProxyTypeTag<kSubJet>, subJet, mixedSubJetInfo, subJetByCollision);
-              ownSubJetUnitVec = subJetUnitVec; // Saving the state of the XYZvec before distortion overwrites it with the mixed event value
-            }
           }
           applyProxyDistortion(subJet, subJetUnitVec, analysisLevelCutsJets.minSubJetPt, fakePolSwitches.maxJetProxyEta, proxyCache.subJet, etaLeadPDist, phiLeadPDist);
 
@@ -2671,7 +2729,7 @@ struct lambdajetpolarizationionsderived {
 
         // forcePreviousJet: hand this collision's own proxies to the next collision.
         if (fakePolSwitches.forcePreviousJet) {
-          prevJetCache = SetOfProxies{beforeDistLeadP, leadJetByCollision.proxyKinematicsVec[collSlot], subJetByCollision.proxyKinematicsVec[collSlot]};
+          prevJetCache = SetOfProxies{ownLeadP, ownLeadJet, ownSubJet};
         }
 
         // Hardcoded proxy |eta| cuts for bins 2 and 3 of IntegratedCuts/ (the old kinematic-cut families), independent from the analysisLevelCutsJets acceptance:
@@ -2900,9 +2958,9 @@ struct lambdajetpolarizationionsderived {
             // protonStarPt is already the transverse length of the unit p*, i.e. sin(theta*_z):
             histos.fill(HIST("CompetingMassQA/p2dSinThetaStarVsPhiAEEVsMass"), deltaPhiLambdaProtonStar, v0LambdaLikeMass, protonStarPt);
 
-            // Quick closure check:
-            PtEtaPhiMVector pionLike4Vec(pionLikePt, pionLikeEta, pionLikePhi, PionMass);
-            histos.fill(HIST("CompetingMassQA/hMassRecomputedMinusStored"), (protonLike4Vec + pionLike4Vec).M() - v0LambdaLikeMass);
+            // // Quick closure check:
+            // PtEtaPhiMVector pionLike4Vec(pionLikePt, pionLikeEta, pionLikePhi, PionMass);
+            // histos.fill(HIST("CompetingMassQA/hMassRecomputedMinusStored"), (protonLike4Vec + pionLike4Vec).M() - v0LambdaLikeMass);
 
             const float protonLikeP = protonLikePt * std::cosh(protonLikeEta); // Lab momentum, the variable the TPC dE/dx bands are a function of
             histos.fill(HIST("CompetingMassQA/h2dPrLikePVsMassK0Short"), protonLikeP, v0K0ShortLikeMass);
@@ -2951,6 +3009,16 @@ struct lambdajetpolarizationionsderived {
             ringCacheLeadP = leadP.isValid ? computeProxyRing(leadPUnitVec, leadP.phi, v0RingInputs) : ProxyRingCache{};
             ringCacheLeadJet = leadJet.isValid ? computeProxyRing(leadJetUnitVec, leadJet.phi, v0RingInputs) : ProxyRingCache{};
             ringCacheSubJet = subJet.isValid ? computeProxyRing(subJetUnitVec, subJet.phi, v0RingInputs) : ProxyRingCache{};
+          }
+
+          // PerV0Subtraction/: the same V0's ring around the collision's own proxies, before distortion.
+          ProxyRingCache ownRingCacheLeadP;
+          ProxyRingCache ownRingCacheLeadJet;
+          ProxyRingCache ownRingCacheSubJet;
+          if (doPerV0Subtraction) { // No need to recompute the ring if we are not doing the perV0 subtraction -- in a regular consumer run this is already in "ringCache*" objects
+            ownRingCacheLeadP = leadP.isValid ? computeProxyRing(ownLeadPUnitVec, ownLeadP.phi, v0RingInputs) : ProxyRingCache{};
+            ownRingCacheLeadJet = leadJet.isValid ? computeProxyRing(ownLeadJetUnitVec, ownLeadJet.phi, v0RingInputs) : ProxyRingCache{};
+            ownRingCacheSubJet = subJet.isValid ? computeProxyRing(ownSubJetUnitVec, ownSubJet.phi, v0RingInputs) : ProxyRingCache{};
           }
 
           // Leading-jet-only companions of the ring:
@@ -3374,7 +3442,7 @@ struct lambdajetpolarizationionsderived {
             constexpr auto folderPath = HIST("EventMixingQA/RingOverlap/") + HIST(ProxyNames[idxProxy]);
             const RingOverlap ringOverlap = computeRingOverlap(ownUnitVec, mixUnitVec, lambdaLikeUnit3Vec);
             if (ringOverlap.isDegenerate) {
-              histos.fill(HIST("EventMixingQA/RingOverlap/hDegenerateOverlaps"), idxProxy + 0.5);
+              histos.fill(HIST("EventMixingQA/RingOverlap/hDegenerateOverlapsCounter"), idxProxy + 0.5);
               return;
             }
             histos.fill(folderPath + HIST("/pCosZetaIntegrated"), 0., ringOverlap.cosZeta);
@@ -3385,6 +3453,27 @@ struct lambdajetpolarizationionsderived {
             histos.fill(folderPath + HIST("/pSinZetaVsProxyPt"), proxyPt, ringOverlap.sinZeta);
             histos.fill(folderPath + HIST("/pSinZetaVsCentrality"), centrality, ringOverlap.sinZeta);
             histos.fill(folderPath + HIST("/pSinZetaVsPVz"), collisionPVz, ringOverlap.sinZeta);
+          };
+
+          // PerV0Subtraction/ of each proxy: computing the D = R_own - R_distortion difference for this V0.
+          // -- Inputs:
+          // proxy: the distorted proxy actually used.
+          auto fillPerV0Subtraction = [&](auto proxyTypeTag, const ProxyKinematics& proxy, const ProxyRingCache& ringCache, const ProxyRingCache& ownRingCache) {
+            // Gets the enum value at compile time via decltype's ::value, so HIST() can use it (a for loop over the enum would only give it at runtime):
+            constexpr int idxProxy = decltype(proxyTypeTag)::value;
+            constexpr auto folderPath = HIST("PerV0Subtraction/") + HIST(ProxyNames[idxProxy]);
+            const float ringDifference = ownRingCache.ringObservable - ringCache.ringObservable; // Filled directly instead of subtracting two profiles: its spread then already includes -2 Cov(R_own, R_distortion)
+            histosRing.fill(folderPath + HIST("/pRingOwnIntegrated"), 0., ownRingCache.ringObservable);
+            histosRing.fill(folderPath + HIST("/pRingDiffIntegrated"), 0., ringDifference);
+            histosRing.fill(folderPath + HIST("/pRingOwnVsMass"), v0LambdaLikeMass, ownRingCache.ringObservable);
+            histosRing.fill(folderPath + HIST("/pRingDiffVsMass"), v0LambdaLikeMass, ringDifference);
+            histosRing.fill(folderPath + HIST("/pRingOwnVsProxyPt"), proxy.pt, ownRingCache.ringObservable);
+            histosRing.fill(folderPath + HIST("/pRingDiffVsProxyPt"), proxy.pt, ringDifference);
+            histosRing.fill(folderPath + HIST("/p2dRingOwnVsProxyPtVsCentrality"), proxy.pt, centrality, ownRingCache.ringObservable);
+            histosRing.fill(folderPath + HIST("/p2dRingDiffVsProxyPtVsCentrality"), proxy.pt, centrality, ringDifference);
+            histosRing.fill(folderPath + HIST("/pRingOwnVsEtaLambda"), v0eta, ownRingCache.ringObservable);
+            histosRing.fill(folderPath + HIST("/pRingDiffVsEtaLambda"), v0eta, ringDifference);
+            histosRing.fill(folderPath + HIST("/h2dRingOwnVsRingDistortion"), ownRingCache.ringObservable, ringCache.ringObservable);
           };
           // end of Fill helpers for this V0
           ////////////////////
@@ -3403,6 +3492,8 @@ struct lambdajetpolarizationionsderived {
           if (leadP.isValid) {
             fillRingObservable(ProxyTypeTag<kLeadP>, leadP, hasCollisionLevelRef ? refUnitVec.Z() : leadPZ, leadPEtaPos, ringCacheLeadP); // Passes refUnitVec.Z() as a cheap alternative in the current implementation of kFixedX
             fillIntegratedCuts(ProxyTypeTag<kLeadP>, kinematicLeadPCheck, ringCacheLeadP);
+            if (doPerV0Subtraction)
+              fillPerV0Subtraction(ProxyTypeTag<kLeadP>, leadP, ringCacheLeadP, ownRingCacheLeadP);
             if (doResamplingPassQA)
               histos.fill(HIST("IntegratedCuts/LeadP/pRingVsResamplingPass"), idxResampling, ringCacheLeadP.ringObservable);
           }
@@ -3448,6 +3539,8 @@ struct lambdajetpolarizationionsderived {
           if (leadJet.isValid) {
             fillRingObservable(ProxyTypeTag<kLeadJet>, leadJet, hasCollisionLevelRef ? refUnitVec.Z() : leadJetZ, leadJetEtaPos, ringCacheLeadJet); // Passes refUnitVec.Z() as a cheap alternative in the current implementation of kFixedX
             fillIntegratedCuts(ProxyTypeTag<kLeadJet>, kinematicLeadJetCheck, ringCacheLeadJet);
+            if (doPerV0Subtraction)
+              fillPerV0Subtraction(ProxyTypeTag<kLeadJet>, leadJet, ringCacheLeadJet, ownRingCacheLeadJet);
             if (doResamplingPassQA)
               histos.fill(HIST("IntegratedCuts/LeadJet/pRingVsResamplingPass"), idxResampling, ringCacheLeadJet.ringObservable);
             histos.fill(HIST("IntegratedCuts/LeadJet/pRingVsNV0s"), nLambdaLikeV0s, ringCacheLeadJet.ringObservable);
@@ -3503,6 +3596,8 @@ struct lambdajetpolarizationionsderived {
           if (subJet.isValid) {
             fillRingObservable(ProxyTypeTag<kSubJet>, subJet, 0.f, subJetEtaPos, ringCacheSubJet); // (proxyZ unused: no SubJet RingKernel)
             fillIntegratedCuts(ProxyTypeTag<kSubJet>, kinematicSubJetCheck, ringCacheSubJet);
+            if (doPerV0Subtraction)
+              fillPerV0Subtraction(ProxyTypeTag<kSubJet>, subJet, ringCacheSubJet, ownRingCacheSubJet);
             if (doResamplingPassQA)
               histos.fill(HIST("IntegratedCuts/SubJet/pRingVsResamplingPass"), idxResampling, ringCacheSubJet.ringObservable);
           }
